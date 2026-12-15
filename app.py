@@ -4,6 +4,8 @@ import time
 import requests
 from flask import Flask, request, jsonify, render_template, send_file, Response, session, redirect, url_for
 from dotenv import load_dotenv
+from werkzeug.security import generate_password_hash, check_password_hash
+import secrets
 from groq import Groq
 
 from langchain_groq import ChatGroq
@@ -1599,7 +1601,15 @@ def login():
                 return jsonify({"error": "Invalid email or password."}), 400
             
             user = res.data[0]
-            if user.get("password_hash") == password:
+            stored = user.get("password_hash") or ""
+            if stored.startswith(("scrypt:", "pbkdf2:")):
+                valid = check_password_hash(stored, password)
+            else:
+                # Legacy account saved before hashing: accept once, then upgrade to a hash
+                valid = secrets.compare_digest(stored, password)
+                if valid:
+                    supabase.table("users").update({"password_hash": generate_password_hash(password)}).eq("id", user["id"]).execute()
+            if valid:
                 session["user_id"] = user["id"]
                 session["username"] = user["username"]
                 session["just_logged_in"] = True
@@ -1820,11 +1830,11 @@ def register_send_otp():
             return jsonify({"error": "Email address already registered."}), 400
 
     # Generate OTP
-    otp = str(random.randint(100000, 999999))
+    otp = str(secrets.randbelow(900000) + 100000)
     session["reg_otp"] = otp
     session["reg_email"] = email
     session["reg_username"] = username
-    session["reg_password"] = password
+    session["reg_password"] = generate_password_hash(password)
 
     if not send_otp_email(email, otp, mode="register"):
         return jsonify({"error": "Failed to send verification email. Please verify your SMTP settings."}), 500
@@ -1861,7 +1871,7 @@ def register_verify_otp():
         new_user = {
             "username": username,
             "email": email,
-            "password_hash": password
+            "password_hash": password  # already hashed in register_send_otp
         }
         insert_res = supabase.table("users").insert(new_user).execute()
         if not insert_res.data:
@@ -1905,7 +1915,7 @@ def forgot_password_send_otp():
         return jsonify({"error": "Email address not found."}), 400
 
     # Generate OTP
-    otp = str(random.randint(100000, 999999))
+    otp = str(secrets.randbelow(900000) + 100000)
     session["forgot_otp"] = otp
     session["forgot_email"] = email
     session["forgot_otp_verified"] = False
@@ -1955,7 +1965,7 @@ def forgot_password_reset():
 
     try:
         # Update user password in the db
-        update_res = supabase.table("users").update({"password_hash": password}).eq("email", email).execute()
+        update_res = supabase.table("users").update({"password_hash": generate_password_hash(password)}).eq("email", email).execute()
         if not update_res.data:
             return jsonify({"error": "Failed to update password. Please try again."}), 500
 
@@ -2013,10 +2023,10 @@ def account_send_otp():
             return jsonify({"error": "Database error."}), 500
 
     # Generate OTP
-    otp = str(random.randint(100000, 999999))
+    otp = str(secrets.randbelow(900000) + 100000)
     session["update_otp"] = otp
     session["update_username"] = username
-    session["update_password"] = password
+    session["update_password"] = generate_password_hash(password) if password else ""
     session["update_email"] = user_email
 
     if not send_otp_email(user_email, otp, mode="update"):
@@ -2620,4 +2630,5 @@ def download_pdf():
 
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    debug_mode = os.getenv("FLASK_DEBUG", "0") == "1"  # never enable debug in production
+    app.run(host='0.0.0.0', port=int(os.getenv("PORT", "5000")), debug=debug_mode)

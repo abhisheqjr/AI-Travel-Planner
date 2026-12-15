@@ -41,8 +41,8 @@ VoyageAgent is a high-fidelity, premium AI-powered travel planner that creates c
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/YOUR_USERNAME/voyageagent.git
-   cd voyageagent
+   git clone https://github.com/abhisheqjr/AI-Travel-Planner.git
+   cd AI-Travel-Planner
    ```
 
 2. **Create a virtual environment and install dependencies:**
@@ -69,6 +69,39 @@ VoyageAgent is a high-fidelity, premium AI-powered travel planner that creates c
    python app.py
    ```
    Open your browser and navigate to `http://127.0.0.1:5000` to start planning!
+
+## Run with Docker
+
+```bash
+docker build -t voyageagent .
+docker run --env-file .env -p 5000:5000 voyageagent
+```
+Then open `http://localhost:5000`. The container runs as a non-root user with Gunicorn (no Flask debug mode).
+
+---
+
+## CI/CD and DevSecOps Pipeline
+
+Every push and pull request to `main` runs a GitHub Actions pipeline (`.github/workflows/ci.yml`):
+
+| Stage | Tool | What it checks |
+|---|---|---|
+| Secret scan | Gitleaks | No API keys or passwords committed to Git |
+| Lint and import check | flake8, Python | Syntax errors and broken imports |
+| Dependency scan | pip-audit | Known vulnerabilities in Python libraries |
+| Docker build | Docker | The app builds into a container image |
+| Image scan | Trivy | Critical and high vulnerabilities in the image |
+
+---
+
+## Security
+
+- Passwords are stored as salted hashes (Werkzeug scrypt), never as plain text. Older plain-text accounts are upgraded to hashes automatically at their next login.
+- OTP codes are generated with Python's `secrets` module (cryptographically secure).
+- All API keys and credentials live in environment variables and are excluded from Git via `.gitignore` and `.dockerignore`.
+- Flask debug mode is off unless `FLASK_DEBUG=1` is set for local development.
+
+---
 
 ## Deployment
 
